@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Train Seat Finder</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--tx:#1b2333;--mut:#667;--g:#16a34a;--gb:#dcfce7;--y:#ca8a04;--yb:#fef9c3;--o:#ea580c;--ob:#ffedd5;--r:#dc2626;--rb:#fee2e2;--b:#2563eb;--bb:#dbeafe}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1420;--card:#192032;--tx:#e8ecf5;--mut:#9aa4b8;--gb:#12351f;--yb:#3a3210;--ob:#3d2210;--rb:#3d1717;--bb:#14284d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,sans-serif;padding:14px;max-width:760px;margin:auto}
+h1{font-size:24px;margin:6px 0}p.s{color:var(--mut);margin:0 0 12px}
+.box{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+label{display:block;font-weight:600;font-size:14px;margin:8px 0 3px}
+input,select,textarea{width:100%;padding:11px;border-radius:9px;border:1px solid #8886;background:var(--bg);color:var(--tx);font:inherit}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{width:100%;margin-top:12px;padding:14px;font-size:18px;font-weight:700;border:0;border-radius:11px;background:var(--b);color:#fff;cursor:pointer}
+button.sm{width:auto;font-size:13px;padding:6px 10px;margin:6px 0 0;background:#6678}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600}
+.leg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.leg span,.tag{padding:4px 10px;border-radius:99px;font-size:13px;font-weight:700}
+.G{background:var(--gb);color:var(--g)}.Y{background:var(--yb);color:var(--y)}.O{background:var(--ob);color:var(--o)}.R{background:var(--rb);color:var(--r)}.B{background:var(--bb);color:var(--b)}
+h2{font-size:18px;margin:18px 0 6px}
+.t{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px;border-left:8px solid}
+.t.G{border-color:var(--g)}.t.Y{border-color:var(--y)}.t.O{border-color:var(--o)}.t.R{border-color:var(--r)}.t.B{border-color:var(--b)}
+.t .top{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.t b.n{font-size:17px}.time{font-size:20px;font-weight:800}
+.opt{margin-top:8px;padding:8px 10px;border-radius:9px;font-size:15px}
+#msg{color:var(--mut);margin:8px 0}pre{white-space:pre-wrap;word-break:break-all;font-size:12px}
+</style></head><body>
+<h1>🚆 Train Seat Finder</h1>
+<p class="s">No seat to your station? See nearby stations that DO have seats.</p>
+<div class="box">
+ <div class="row"><div><label>From</label><input id="from" value="Dhaka"></div><div><label>To</label><input id="to" value="Natore"></div></div>
+ <div class="row"><div><label>Date</label><input id="date" type="date"></div>
+ <div><label>Seat class</label><select id="cls">
+  <option value="S_CHAIR">Shovan Chair</option><option value="SHULOV">Shulov</option><option value="SNIGDHA">Snigdha</option>
+  <option value="AC_S">AC Seat</option><option value="AC_B">AC Berth</option><option value="F_SEAT">First Seat</option></select></div></div>
+ <div class="row"><div><label>Time of day</label><select id="per"><option value="">Any time</option><option>Morning</option><option>Afternoon</option><option>Evening</option><option>Night</option></select></div>
+ <div><label>Stations to check each side</label><select id="n"><option>1</option><option selected>2</option><option>3</option></select></div></div>
+ <details><summary>⚙️ Advanced</summary>
+  <label>Stations on the route in order, separated by &gt; (optional: Name=km from start)</label>
+  <textarea id="chain" rows="3">Dhaka > Joydebpur > Tangail > Ullapara > Ishwardi Bypass > Natore > Abdulpur > Rajshahi</textarea>
+  <label>Your login token (only if the owner has not set one)</label><input id="tok" placeholder="optional">
+ </details>
+ <button id="go">🔍 Find my seat</button>
+</div>
+<div class="leg"><span class="G">🟢 Seat available</span><span class="Y">🟡 Buy a farther ticket</span><span class="O">🟠 Two tickets needed</span><span class="B">🔵 Board earlier</span><span class="R">🔴 No seat</span></div>
+<div id="msg"></div><div id="out"></div>
+<button class="sm" id="raw" style="display:none">Show raw reply (for fixing)</button><pre id="rawout"></pre>
+<script>
+const $=i=>document.getElementById(i),MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const d=new Date(Date.now()+864e5);$("date").value=d.toISOString().slice(0,10);
+const fmtDate=v=>{const[y,m,dd]=v.split("-");return`${dd}-${MON[+m-1]}-${y}`};
+const mins=s=>{const m=/(\d{1,2}):(\d{2})\s*(AM|PM)?/i.exec(s||"");if(!m)return null;let h=+m[1];const p=(m[3]||"").toUpperCase();if(p==="PM"&&h<12)h+=12;if(p==="AM"&&h===12)h=0;return h*60+ +m[2]};
+const per=m=>m==null?"Other":m>=300&&m<720?"Morning":m<1020&&m>=720?"Afternoon":m>=1020&&m<1260?"Evening":"Night";
+const hm=s=>{const m=/(\d{1,2}:\d{2}\s*(AM|PM)?)/i.exec(s||"");return m?m[1]:esc(s||"?")};
+const taka=n=>"৳"+Math.round(n);
+function chain(){return $("chain").value.split(/>|→|\n/).map(s=>s.trim()).filter(Boolean).map(s=>{const[a,k]=s.split("=");return{name:a.trim(),km:k?+k:null}})}
+async function api(f,t,date,cls){
+ const tok=$("tok").value.trim();
+ const r=await fetch(`/.netlify/functions/trips?from=${encodeURIComponent(f)}&to=${encodeURIComponent(t)}&date=${date}&cls=${cls}`,{headers:tok?{"x-user-token":tok}:{}});
+ const j=await r.json().catch(()=>({error:"Bad reply"}));
+ if(!$("raw").dataset.s){$("raw").dataset.s=1;window.RAW=j;$("raw").style.display="inline-block"}
+ if(!r.ok){const e=j.error||j.message||j;throw new Error("HTTP "+r.status+": "+(typeof e==="string"?e:JSON.stringify(e)).slice(0,400))}
+ return j;
+}
+function norm(j){const tr=(j.data&&j.data.trains)||j.trains||[],o={};
+ for(const t of tr){let seats=0,fare=null;
+  for(const s of t.seat_types||[]){const c=s.seat_counts||{};seats+=Number(c.online??s.available_seat??0)||0;if(fare==null)fare=(Number(s.fare)||0)+(Number(s.vat_amount)||0)}
+  o[t.trip_number||t.train_name||"Train"]={dep:t.departure_date_time,arr:t.arrival_date_time,seats,fare}}
+ return o}
+async function pool(jobs,k,fn){let i=0;await Promise.all(Array.from({length:k},async()=>{while(i<jobs.length){const j=jobs[i++];await fn(j)}}))}
+$("raw").onclick=()=>{$("rawout").textContent=JSON.stringify(window.RAW,null,1).slice(0,3000)};
+$("go").onclick=async()=>{
+ const from=$("from").value.trim(),to=$("to").value.trim(),date=fmtDate($("date").value),cls=$("cls").value,N=+$("n").value;
+ const ch=chain(),idx=n=>ch.findIndex(c=>c.name.toLowerCase()===n.toLowerCase()),i=idx(from),j=idx(to);
+ const pairs=new Map(),add=(a,b)=>pairs.set(a+"|"+b,[a,b]);add(from,to);
+ if(i>=0&&j>i){
+  for(let k=1;k<=N;k++){
+   if(ch[j+k])add(from,ch[j+k].name);
+   if(j-k>i){add(from,ch[j-k].name);add(ch[j-k].name,to)}
+   if(i-k>=0)add(ch[i-k].name,to)}}
+ else $("msg").textContent="Tip: add both stations in Advanced > route list to see nearby-station options.";
+ const res={},list=[...pairs.entries()];let done=0;$("out").innerHTML="";$("go").disabled=true;
+ $("msg").textContent=`Checking ${list.length} station pairs…`;
+ await pool(list,4,async([key,[a,b]])=>{try{res[key]=norm(await api(a,b,date,cls))}catch(e){res[key]={_err:e.message}}$("msg").textContent=`Checked ${++done}/${list.length}…`});
+ $("go").disabled=false;
+ const first=res[from+"|"+to];
+ if(first&&first._err){$("msg").innerHTML="❌ "+esc(first._err)+"<br>Check the token, station names, or use ‘Show raw reply’.";$("rawout").textContent=JSON.stringify(window.RAW,null,1).slice(0,3000);return}
+ $("msg").textContent="";
+ const names=new Set();for(const k in res)if(!res[k]._err)Object.keys(res[k]).forEach(n=>names.add(n));
+ const get=(a,b,n)=>(res[a+"|"+b]||{})[n];
+ const km=n=>{const c=ch.find(c=>c.name.toLowerCase()===n.toLowerCase());return c?c.km:null};
+ const kmd=(a,b)=>km(a)!=null&&km(b)!=null?Math.abs(km(a)-km(b)):null;
+ const cards=[];
+ for(const n of names){
+  const ex=get(from,to,n),opts=[];let lvl="R";
+  const base=ex&&ex.fare||0,arrTo=ex&&ex.arr,dep=(ex||get(from,ch[j+1]?.name,n)||{}).dep||Object.values(res).map(r=>r[n]).find(Boolean).dep;
+  if(ex&&ex.seats>0){lvl="G";opts.push(`<div class="opt G">🟢 <b>Buy ${esc(from)} → ${esc(to)} directly.</b> ${ex.seats} seats left, ${taka(ex.fare)}.${ex.seats<10?" Hurry — few left!":""}</div>`)}
+  else opts.push(`<div class="opt R">🔴 No seat for ${esc(from)} → ${esc(to)}.</div>`);
+  for(let k=1;k<=N;k++){const X=ch[j+k]&&ch[j+k].name,o=X&&get(from,X,n);
+   if(o&&o.seats>0){if(lvl==="R")lvl="Y";const extra=base?` (<b>+${taka(o.fare-base)}</b> extra)`:` (${taka(o.fare)})`,dd=kmd(to,X);
+    opts.push(`<div class="opt Y">🟡 <b>Buy ticket to ${esc(X)}</b>${extra}. ${o.seats} seats. Sit down and just <b>get off at ${esc(to)}</b>${arrTo?" at "+hm(arrTo):""}.${dd!=null?` Paying for ${dd} km you won't ride.`:""}</div>`)}}
+  for(let k=1;k<=N;k++){if(j-k<=i)continue;const X=ch[j-k].name,a=get(from,X,n),b=get(X,to,n);
+   if(a&&a.seats>0){const ok=b&&b.seats>0;if(ok&&(lvl==="R"))lvl="O";
+    opts.push(`<div class="opt ${ok?"O":"R"}">${ok?"🟠":"🔴"} <b>Two tickets:</b> (1) ${esc(from)} → ${esc(X)}: ${a.seats} seats, ${taka(a.fare)} — <b>leave your seat at ${hm(a.arr)}</b>. (2) ${esc(X)} → ${esc(to)}: ${b?b.seats+" seats, "+taka(b.fare):"no data"}${ok?"":" — NO seat for part 2, you may have to stand"}. Total ${taka(a.fare+(b?b.fare:0))}.</div>`)}}
+  for(let k=1;k<=N;k++){if(i-k<0)continue;const W=ch[i-k].name,o=get(W,to,n);
+   if(o&&o.seats>0){if(lvl==="R")lvl="B";opts.push(`<div class="opt B">🔵 <b>Board earlier at ${esc(W)}</b> → ${esc(to)}: ${o.seats} seats, ${taka(o.fare)}. Only if you can reach ${esc(W)} first.</div>`)}}
+  const m=mins(dep);cards.push({n,m,lvl,p:per(m),dep,opts})}
+ const want=$("per").value,order=["Morning","Afternoon","Evening","Night","Other"],rank={G:0,Y:1,O:2,B:3,R:4};
+ const lab={G:"Seat available",Y:"Farther ticket works",O:"Two tickets",B:"Board earlier",R:"No seat found"};
+ let html="";
+ for(const p of order){if(want&&p!==want)continue;
+  const g=cards.filter(c=>c.p===p).sort((a,b)=>(a.m??0)-(b.m??0));if(!g.length)continue;
+  html+=`<h2>${{Morning:"🌅",Afternoon:"☀️",Evening:"🌆",Night:"🌙",Other:"🕒"}[p]} ${p}</h2>`;
+  for(const c of g)html+=`<div class="t ${c.lvl}"><div class="top"><div><b class="n">${esc(c.n)}</b><br><span class="time">${hm(c.dep)}</span></div><span class="tag ${c.lvl}">${lab[c.lvl]}</span></div>${c.opts.join("")}</div>`}
+ $("out").innerHTML=html||"<p>No trains found for this date.</p>";
+};
+</script></body></html>
